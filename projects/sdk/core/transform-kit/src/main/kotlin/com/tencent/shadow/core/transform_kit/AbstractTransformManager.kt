@@ -23,6 +23,12 @@ import javassist.CtClass
 
 abstract class AbstractTransformManager(private val classPool: ClassPool) {
     abstract val mTransformList: List<SpecificTransform>
+    private val strictTransformPrefixes = listOf(
+        "com.kctech.",
+        "com.tencent.shadow.",
+        "com.bytedance.sdk.djx.",
+        "com.bytedance.sdk.nov."
+    )
 
     fun setupAll(allInputCtClass: Set<CtClass>) {
         mTransformList.forEach {
@@ -34,8 +40,20 @@ abstract class AbstractTransformManager(private val classPool: ClassPool) {
     fun fireAll(allInputCtClass: Set<CtClass>) {
         mTransformList.flatMap { it.list }.forEach { transform ->
             transform.filter(allInputCtClass).forEach {
-                transform.transform(it)
+                try {
+                    transform.transform(it)
+                } catch (e: Exception) {
+                    if (shouldSkipTransformFailure(it)) {
+                        System.err.println("跳过第三方类Transform失败: " + it.name + ", error=" + e)
+                    } else {
+                        throw e
+                    }
+                }
             }
         }
+    }
+
+    private fun shouldSkipTransformFailure(ctClass: CtClass): Boolean {
+        return strictTransformPrefixes.none { prefix -> ctClass.name.startsWith(prefix) }
     }
 }

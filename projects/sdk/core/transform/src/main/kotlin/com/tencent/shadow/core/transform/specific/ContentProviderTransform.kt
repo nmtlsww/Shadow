@@ -137,10 +137,46 @@ class ContentProviderTransform : SpecificTransform() {
         val uriParseCodeConverter = prepareUriParseCodeConverter(mClassPool)
         val uriBuilderCodeConverter = prepareUriBuilderCodeConverter(mClassPool)
         val contentResolverCodeConverter = prepareContentResolverCodeConverter(mClassPool)
+        val androidUriClass = mClassPool[AndroidUriClassname]
+        val uriParseMethods = androidUriClass.methods.filter { it.name == "parse" }
+        val uriBuilderClass = mClassPool[uriBuilderName]
+        val buildMethod = uriBuilderClass.getMethod("build", Descriptor.ofMethod(androidUriClass, null))
+        val resolverClass = mClassPool[resolverName]
+        val stringClass = mClassPool["java.lang.String"]
+        val bundleClass = mClassPool["android.os.Bundle"]
+        val observerClass = mClassPool["android.database.ContentObserver"]
+        val callMethod = resolverClass.getMethod(
+            "call", Descriptor.ofMethod(
+                bundleClass,
+                arrayOf(androidUriClass, stringClass, stringClass, bundleClass)
+            )
+        )
+        val notifyMethod1 = resolverClass.getMethod(
+            "notifyChange", Descriptor.ofMethod(
+                CtClass.voidType,
+                arrayOf(androidUriClass, observerClass)
+            )
+        )
+        val notifyMethod2 = resolverClass.getMethod(
+            "notifyChange", Descriptor.ofMethod(
+                CtClass.voidType,
+                arrayOf(androidUriClass, observerClass, CtClass.booleanType)
+            )
+        )
+        val notifyMethod3 = resolverClass.getMethod(
+            "notifyChange", Descriptor.ofMethod(
+                CtClass.voidType,
+                arrayOf(androidUriClass, observerClass, CtClass.intType)
+            )
+        )
 
         newStep(object : TransformStep {
             override fun filter(allInputClass: Set<CtClass>) =
                 filterRefClasses(allInputClass, listOf(AndroidUriClassname))
+                    .filter { ctClass ->
+                        uriParseMethods.any { targetMethod -> matchMethodCallInClass(targetMethod, ctClass) }
+                    }
+                    .toSet()
 
             override fun transform(ctClass: CtClass) {
                 try {
@@ -155,6 +191,8 @@ class ContentProviderTransform : SpecificTransform() {
         newStep(object : TransformStep {
             override fun filter(allInputClass: Set<CtClass>) =
                 filterRefClasses(allInputClass, listOf(uriBuilderName))
+                    .filter { ctClass -> matchMethodCallInClass(buildMethod, ctClass) }
+                    .toSet()
 
             override fun transform(ctClass: CtClass) {
                 try {
@@ -169,6 +207,13 @@ class ContentProviderTransform : SpecificTransform() {
         newStep(object : TransformStep {
             override fun filter(allInputClass: Set<CtClass>) =
                 filterRefClasses(allInputClass, listOf(resolverName))
+                    .filter { ctClass ->
+                        matchMethodCallInClass(callMethod, ctClass) ||
+                            matchMethodCallInClass(notifyMethod1, ctClass) ||
+                            matchMethodCallInClass(notifyMethod2, ctClass) ||
+                            matchMethodCallInClass(notifyMethod3, ctClass)
+                    }
+                    .toSet()
 
             override fun transform(ctClass: CtClass) {
                 try {

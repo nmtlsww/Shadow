@@ -53,6 +53,12 @@ class PendingIntentTransform : SpecificTransform() {
         newStep(object : TransformStep {
             override fun filter(allInputClass: Set<CtClass>) =
                 filterRefClasses(allInputClass, listOf(AndroidPendingIntentClassname))
+                    .filter { ctClass ->
+                        method_getPengdingIntent.any { targetMethod ->
+                            matchMethodCallInClass(targetMethod, ctClass)
+                        }
+                    }
+                    .toSet()
 
             override fun transform(ctClass: CtClass) {
                 try {

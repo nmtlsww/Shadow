@@ -23,7 +23,9 @@ import com.tencent.shadow.core.transform_kit.SpecificTransform
 import com.tencent.shadow.core.transform_kit.TransformStep
 import javassist.CodeConverter
 import javassist.CtClass
-import javassist.CtMethod
+import javassist.bytecode.CodeAttribute
+import javassist.bytecode.MethodInfo
+import javassist.bytecode.Opcode
 
 class InstrumentationTransform : SpecificTransform() {
     companion object {
@@ -41,7 +43,8 @@ class InstrumentationTransform : SpecificTransform() {
         val newShadowActivityMethod = shadowInstrumentation.getDeclaredMethod("newShadowActivity")
 
         newStep(object : TransformStep {
-            override fun filter(allInputClass: Set<CtClass>) = allInputClass
+            override fun filter(allInputClass: Set<CtClass>) =
+                filterRefClasses(allInputClass, listOf(AndroidInstrumentationClassname))
 
             override fun transform(ctClass: CtClass) {
                 ReplaceClassName.replaceClassName(
@@ -52,7 +55,13 @@ class InstrumentationTransform : SpecificTransform() {
             }
         })
         newStep(object : TransformStep {
-            override fun filter(allInputClass: Set<CtClass>) = allInputClass
+            override fun filter(allInputClass: Set<CtClass>) =
+                filterRefClasses(
+                    allInputClass,
+                    listOf(AndroidInstrumentationClassname, ShadowInstrumentationClassname)
+                ).filter { ctClass ->
+                    containsInstrumentationCreationCall(ctClass)
+                }.toSet()
 
             override fun transform(ctClass: CtClass) {
                 ctClass.defrost()
@@ -73,5 +82,46 @@ class InstrumentationTransform : SpecificTransform() {
                 }
             }
         })
+    }
+
+    private fun containsInstrumentationCreationCall(ctClass: CtClass): Boolean {
+        for (methodInfo in ctClass.classFile2.methods) {
+            methodInfo as MethodInfo
+            val codeAttribute: CodeAttribute = methodInfo.codeAttribute ?: continue
+            val constPool = methodInfo.constPool
+            val iterator = codeAttribute.iterator()
+            while (iterator.hasNext()) {
+                val pos = iterator.next()
+                when (iterator.byteAt(pos)) {
+                    Opcode.INVOKEVIRTUAL,
+                    Opcode.INVOKESPECIAL,
+                    Opcode.INVOKESTATIC -> {
+                        val index = iterator.u16bitAt(pos + 1)
+                        val owner = constPool.getMethodrefClassName(index)
+                        val name = constPool.getMethodrefName(index)
+                        if (isInstrumentationCreationCall(owner, name)) {
+                            return true
+                        }
+                    }
+
+                    Opcode.INVOKEINTERFACE -> {
+                        val index = iterator.u16bitAt(pos + 1)
+                        val owner = constPool.getInterfaceMethodrefClassName(index)
+                        val name = constPool.getInterfaceMethodrefName(index)
+                        if (isInstrumentationCreationCall(owner, name)) {
+                            return true
+                        }
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    private fun isInstrumentationCreationCall(owner: String?, methodName: String?): Boolean {
+        if (owner != AndroidInstrumentationClassname && owner != ShadowInstrumentationClassname) {
+            return false
+        }
+        return methodName == "newActivity" || methodName == "newApplication"
     }
 }

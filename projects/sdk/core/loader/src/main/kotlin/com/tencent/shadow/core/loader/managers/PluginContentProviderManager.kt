@@ -71,21 +71,22 @@ class PluginContentProviderManager() : UriConverter.UriParseDelegate {
     fun addContentProviderInfo(
         partKey: String,
         pluginProviderInfo: PluginManifest.ProviderInfo,
-        containerProviderInfo: ContainerProviderInfo
+        containerProviderInfo: ContainerProviderInfo,
+        pluginAuthority: String
     ) {
-        if (providerMap.containsKey(pluginProviderInfo.authorities)) {
+        if (providerMap.containsKey(pluginAuthority)) {
             throw RuntimeException("重复添加 ContentProvider")
         }
 
-        providerAuthorityMap[pluginProviderInfo.authorities] = containerProviderInfo.authority
-        var pluginProviderInfos: HashSet<PluginManifest.ProviderInfo>? = null
+        providerAuthorityMap[pluginAuthority] = containerProviderInfo.authority
+        var pluginProviderInfos: HashSet<PluginManifest.ProviderInfo>?
         if (pluginProviderInfoMap.containsKey(partKey)) {
             pluginProviderInfos = pluginProviderInfoMap[partKey]
         } else {
             pluginProviderInfos = HashSet()
+            pluginProviderInfoMap[partKey] = pluginProviderInfos
         }
         pluginProviderInfos?.add(pluginProviderInfo)
-        pluginProviderInfoMap.put(partKey, pluginProviderInfos)
     }
 
     fun createContentProviderAndCallOnCreate(
@@ -97,6 +98,9 @@ class PluginContentProviderManager() : UriConverter.UriParseDelegate {
             try {
                 val contentProvider = pluginParts!!.appComponentFactory
                     .instantiateProvider(pluginParts.classLoader, it.className)
+                val authorities = it.authorities
+                    .split(";")
+                    .filter { authority -> authority.isNotBlank() }
 
                 //convert PluginManifest.ProviderInfo to android.content.pm.ProviderInfo
                 val providerInfo = ProviderInfo()
@@ -104,8 +108,13 @@ class PluginContentProviderManager() : UriConverter.UriParseDelegate {
                 providerInfo.name = it.className
                 providerInfo.authority = it.authorities
                 providerInfo.grantUriPermissions = it.grantUriPermissions
-                contentProvider?.attachInfo(context, providerInfo)
-                providerMap[it.authorities] = contentProvider
+                authorities.forEach { authority -> providerMap[authority] = contentProvider }
+                try {
+                    contentProvider?.attachInfo(context, providerInfo)
+                } catch (e: Exception) {
+                    authorities.forEach { authority -> providerMap.remove(authority) }
+                    throw e
+                }
             } catch (e: Exception) {
                 throw RuntimeException(
                     "partKey==$partKey className==${it.className} authorities==${it.authorities}",
@@ -134,10 +143,22 @@ class PluginContentProviderManager() : UriConverter.UriParseDelegate {
 
     fun convert2PluginUri(uri: Uri): Uri {
         val containerAuthority: String? = uri.authority
-        if (!providerAuthorityMap.values.contains(containerAuthority)) {
+        val matchAuthorityMap = providerAuthorityMap.filter { it.value == containerAuthority }
+        if (matchAuthorityMap.isEmpty()) {
             throw IllegalArgumentException("不能识别的uri Authority:$containerAuthority")
         }
         val uriString = uri.toString()
+        for (entry in matchAuthorityMap) {
+            val pluginAuthority = entry.key
+            val escapedContainer = Regex.escape(containerAuthority!!)
+            val escapedPlugin = Regex.escape(pluginAuthority)
+            val regex = Regex("^$CONTENT_PREFIX((?:$escapedContainer/)*)$escapedPlugin(?=/|$)")
+            val matchResult = regex.find(uriString) ?: continue
+            val range = matchResult.groups[1]!!.range
+            return Uri.parse(
+                uriString.substring(0, range.first) + uriString.substring(range.last + 1)
+            )
+        }
         return Uri.parse(uriString.replace("$containerAuthority/", ""))
     }
 

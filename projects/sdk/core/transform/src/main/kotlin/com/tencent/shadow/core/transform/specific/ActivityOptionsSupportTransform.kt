@@ -49,6 +49,7 @@ class ActivityOptionsSupportTransform : SpecificTransform() {
     override fun setup(allInputClass: Set<CtClass>) {
         newStep(object : TransformStep {
             val codeConverter = CodeConverter()
+            val targetMethods = mutableListOf<javassist.CtMethod>()
 
             init {
                 val activityOptionsClass = mClassPool[ActivityOptionsClassname]
@@ -62,6 +63,7 @@ class ActivityOptionsSupportTransform : SpecificTransform() {
                         makeSceneTransitionAnimationMethodName,
                         sig(ActivityClassname)
                     )
+                    targetMethods.add(originalMethod)
                     //appClass中的Activity都已经被改名为ShadowActivity了．所以要把方法签名也先改一下．
                     originalMethod.methodInfo.descriptor =
                         sig(ShadowActivityClassname)
@@ -76,6 +78,10 @@ class ActivityOptionsSupportTransform : SpecificTransform() {
 
             override fun filter(allInputClass: Set<CtClass>) =
                 filterRefClasses(allInputClass, listOf(ActivityOptionsClassname))
+                    .filter { ctClass ->
+                        targetMethods.any { targetMethod -> matchMethodCallInClass(targetMethod, ctClass) }
+                    }
+                    .toSet()
 
             override fun transform(ctClass: CtClass) {
                 ctClass.defrost()

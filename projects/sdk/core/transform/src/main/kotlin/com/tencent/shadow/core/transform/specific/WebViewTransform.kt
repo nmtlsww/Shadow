@@ -22,6 +22,9 @@ import com.tencent.shadow.core.transform_kit.SpecificTransform
 import com.tencent.shadow.core.transform_kit.TransformStep
 import javassist.CtClass
 import javassist.EnhancedCodeConverter
+import javassist.NotFoundException
+import javassist.bytecode.MethodInfo
+import javassist.bytecode.Opcode
 
 class WebViewTransform : SpecificTransform() {
     companion object {
@@ -38,7 +41,13 @@ class WebViewTransform : SpecificTransform() {
 
         newStep(object : TransformStep {
             override fun filter(allInputClass: Set<CtClass>) =
-                filterRefClasses(allInputClass, listOf(AndroidWebViewClassname))
+                allInputClass.filter { ctClass ->
+                    try {
+                        ctClass.superclass.name == AndroidWebViewClassname
+                    } catch (e: NotFoundException) {
+                        false
+                    }
+                }.toSet()
 
             override fun transform(ctClass: CtClass) {
                 if (ctClass.superclass.name == AndroidWebViewClassname) {
@@ -50,6 +59,8 @@ class WebViewTransform : SpecificTransform() {
         newStep(object : TransformStep {
             override fun filter(allInputClass: Set<CtClass>) =
                 filterRefClasses(allInputClass, listOf(AndroidWebViewClassname))
+                    .filter { ctClass -> containsNewWebView(ctClass) }
+                    .toSet()
 
             override fun transform(ctClass: CtClass) {
                 try {
@@ -60,5 +71,24 @@ class WebViewTransform : SpecificTransform() {
                 }
             }
         })
+    }
+
+    private fun containsNewWebView(ctClass: CtClass): Boolean {
+        for (methodInfo in ctClass.classFile2.methods) {
+            methodInfo as MethodInfo
+            val codeAttribute = methodInfo.codeAttribute ?: continue
+            val constPool = methodInfo.constPool
+            val iterator = codeAttribute.iterator()
+            while (iterator.hasNext()) {
+                val pos = iterator.next()
+                if (iterator.byteAt(pos) == Opcode.NEW) {
+                    val index = iterator.u16bitAt(pos + 1)
+                    if (constPool.getClassInfo(index) == AndroidWebViewClassname) {
+                        return true
+                    }
+                }
+            }
+        }
+        return false
     }
 }

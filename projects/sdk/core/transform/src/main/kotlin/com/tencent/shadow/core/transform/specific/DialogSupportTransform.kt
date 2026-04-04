@@ -61,7 +61,13 @@ class DialogSupportTransform : SpecificTransform() {
         )
 
         newStep(object : TransformStep {
-            override fun filter(allInputClass: Set<CtClass>) = allInputClass
+            override fun filter(allInputClass: Set<CtClass>) =
+                filterRefClasses(allInputClass, listOf(AndroidDialogClassname))
+                    .filter { ctClass ->
+                        matchMethodCallInClass(setOwnerActivityMethod, ctClass) ||
+                            matchMethodCallInClass(getOwnerActivityMethod, ctClass)
+                    }
+                    .toSet()
 
             override fun transform(ctClass: CtClass) {
                 ctClass.defrost()

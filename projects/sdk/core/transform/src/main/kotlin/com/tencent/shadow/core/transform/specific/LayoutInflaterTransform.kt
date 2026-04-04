@@ -46,6 +46,11 @@ class LayoutInflaterTransform : SpecificTransform() {
         newStep(object : TransformStep {
             override fun filter(allInputClass: Set<CtClass>) =
                 filterRefClasses(allInputClass, listOf(AndroidLayoutInflaterClassname))
+                    .filter { ctClass ->
+                        matchMethodCallInClass(getFactoryMethod, ctClass) ||
+                            matchMethodCallInClass(getFactory2Method, ctClass)
+                    }
+                    .toSet()
 
             override fun transform(ctClass: CtClass) {
                 try {

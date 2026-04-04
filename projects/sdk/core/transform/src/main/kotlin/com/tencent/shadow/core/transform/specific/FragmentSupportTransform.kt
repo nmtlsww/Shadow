@@ -146,7 +146,8 @@ class FragmentSupportTransform : SpecificTransform() {
          * 调用插件Fragment的Activity相关方法时将ContainerActivity转换成ShadowActivity
          */
         newStep(object : TransformStep {
-            override fun filter(allInputClass: Set<CtClass>) = allInputClass
+            override fun filter(allInputClass: Set<CtClass>) =
+                filterRefClasses(allInputClass, listOf(AndroidFragmentClassname))
 
             override fun transform(ctClass: CtClass) {
                 ctClass.defrost()

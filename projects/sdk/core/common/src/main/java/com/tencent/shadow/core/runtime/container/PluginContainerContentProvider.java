@@ -41,17 +41,24 @@ public class PluginContainerContentProvider extends ContentProvider {
         ContentProviderDelegateProviderHolder.setDelegateProviderHolderPrepareListener(new ContentProviderDelegateProviderHolder.DelegateProviderHolderPrepareListener() {
             @Override
             public void onPrepare() {
-                HostContentProviderDelegate delegate;
-                if (ContentProviderDelegateProviderHolder.contentProviderDelegateProvider != null) {
-                    delegate = ContentProviderDelegateProviderHolder.contentProviderDelegateProvider.getHostContentProviderDelegate();
-                    delegate.onCreate();
-                } else {
-                    Log.e(TAG, "PluginContainerContentProvider: DelegateProviderHolder没有初始化");
-                    delegate = null;
-                }
-                hostContentProviderDelegate = delegate;
+                initHostContentProviderDelegate();
             }
         });
+        if (ContentProviderDelegateProviderHolder.contentProviderDelegateProvider != null) {
+            initHostContentProviderDelegate();
+        }
+    }
+
+    private void initHostContentProviderDelegate() {
+        HostContentProviderDelegate delegate;
+        if (ContentProviderDelegateProviderHolder.contentProviderDelegateProvider != null) {
+            delegate = ContentProviderDelegateProviderHolder.contentProviderDelegateProvider.getHostContentProviderDelegate();
+            delegate.onCreate();
+        } else {
+            Log.e(TAG, "PluginContainerContentProvider: DelegateProviderHolder没有初始化");
+            delegate = null;
+        }
+        hostContentProviderDelegate = delegate;
     }
 
     @Override
